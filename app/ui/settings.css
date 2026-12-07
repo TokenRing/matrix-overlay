@@ -56,3 +56,4 @@ button:disabled:hover { filter: none; }
 pre.licenses { max-height: 320px; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; font-size: 11px; background: #161a21; border: 1px solid var(--line); border-radius: 6px; padding: 8px; white-space: pre-wrap; }
 .signature { margin: 22px 0 6px; text-align: center; }
 .signature > div:first-child { font-size: 15px; font-weight: 600; }
+.signature .quote { font-style: italic; margin-top: 4px; }

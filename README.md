@@ -48,7 +48,7 @@ It doesn't start with Windows yet, so launch it from the Start menu before your 
 1. **Sign in.** Type your Matrix server (for example `matrix.example.com`) and click Sign in. Your browser opens your server's normal sign-in page. The overlay app never sees your password.
 2. **Set your mute hotkey.** In Settings → Hotkeys, click Change next to Toggle mute and press the key, combo or mouse button you want.
 3. **Choose where the overlay appears.** In Settings → Registered Applications:
-   - **Detect games automatically** (on by default) recognises games installed through Steam, Epic, GOG, Ubisoft Connect, Xbox / Game Pass, EA and Battle.net. If your server offers it, other games are looked up in the IGDB.com game database too.
+   - **Detect games automatically** (on by default) recognises games installed through Steam, Epic, GOG, Ubisoft Connect, Xbox / Game Pass, EA and Battle.net. If your server offers it, other games are looked up in the [IGDB.com](https://api-docs.igdb.com) game database too.
    - **Choose a running app** or **Browse for an .exe** to add anything that wasn't detected.
    - **Always show** puts the overlay over everything during calls.
 4. **Move the overlay** where you like: press **Shift + `** (the key above Tab), drag the panel, then click Done.
@@ -101,24 +101,21 @@ The app needs the **overlay service**, a small Docker container that runs next t
 - Your LiveKit API key and secret.
 - Your reverse proxy forwarding `https://<your homeserver>/overlay` to the container on port 8090, with WebSocket support turned on.
 
-Example `docker-compose.yml` entry. Keep the secrets in your `.env` file:
+To set it up:
 
-```yaml
-  overlay-service:
-    build: ./overlay-service          # the service/ folder of this repository
-    container_name: matrix-overlay-service
-    restart: unless-stopped
-    environment:
-      LIVEKIT_URL: http://livekit:7880
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
-      HOMESERVER_URL: http://synapse:8008     # used to check who users are
-      ALLOWED_SERVER_NAMES: example.com       # your Matrix server name(s), comma-separated
-      # Optional: automatic game recognition through IGDB.com (free Twitch developer app).
-      # Leave empty to turn it off; everything else still works.
-      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
-      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
-```
+1. Get [`docker-compose.example.yml`](service/docker-compose.example.yml) and [`.env.example`](service/.env.example)
+   from the `service/` folder, or from the latest **Server** release on the [Releases](../../releases) page.
+2. Copy the `overlay-service` block into the compose file that runs your Synapse and LiveKit, so they share
+   a Docker network. Rename `.env.example` to `.env` and fill in your LiveKit key pair and server name.
+3. Start it with `docker compose up -d overlay-service`. The image is ready-made, so there's nothing to build.
+4. In your reverse proxy, send `https://<your homeserver>/overlay` to the container on port 8090, with
+   WebSocket support on. If `https://<your homeserver>/overlay/v1/health` answers, you're done.
+
+Optional: to turn on game recognition through [IGDB.com](https://api-docs.igdb.com), create a free
+Twitch developer app and put its Client ID and Secret in `.env`. The steps are in `.env.example`.
+
+The app and the service have separate version numbers and separate releases (**Client** and **Server**).
+Each release says which versions of the other side it works with.
 
 What the service can and can't do:
 - It joins a call's LiveKit room as a **hidden, listen-only** participant, and only while someone with the overlay is in that call. It doesn't record audio.
@@ -142,8 +139,6 @@ The Windows app is [Tauri 2](https://tauri.app) (Rust plus plain HTML/JS, in `ap
 ## Credits
 
 Built with Tauri, Rust, Microsoft WebView2 and many open-source libraries. The full list and every license text are in the app under **Settings → About → Credits & Licenses**.
-
-Created by Zach. Coded with Claude Code by Anthropic.
 
 ## License
 

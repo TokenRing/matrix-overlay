@@ -54,7 +54,7 @@ python app/tools/check_translations.py de
 
 It follows the Windows display language automatically and falls back to English. To test your
 translation without changing Windows' language, quit Matrix Overlay, open
-`%LOCALAPPDATA%\com.heiseheise.matrix-overlay\settings.json`, set `"language": "de"` (your code),
+`%LOCALAPPDATA%\com.tokenring.matrix-overlay\settings.json`, set `"language": "de"` (your code),
 and start the app again. Set it back to `""` to follow Windows again.
 
 ## What isn't translated

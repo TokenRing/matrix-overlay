@@ -1,4 +1,4 @@
-//! User settings, stored as JSON in %LOCALAPPDATA%\com.heiseheise.matrix-overlay\settings.json.
+//! User settings, stored as JSON in %LOCALAPPDATA%\com.tokenring.matrix-overlay\settings.json.
 //! (Before 2026-12 they were in Roaming %APPDATA%; `migrate_from` moves them once.)
 //! Secrets (tokens) are NOT stored here; see `matrix::SessionStore`.
 

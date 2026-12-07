@@ -328,8 +328,9 @@ function creditsModal() {
     crateList(),
     credits.texts ? h("pre", { class: "licenses", dir: "ltr" }, credits.texts) : null,
     h("div", { class: "signature" },
-      h("div", {}, "Zach"),
-      h("div", { class: "note" }, t("credits.coded_with"))));
+      h("div", {}, "It's Zach."),
+      h("div", { class: "note" }, t("credits.coded_with")),
+      h("div", { class: "note quote" }, t("credits.giants"))));
   return h("div", { class: "modal-bg", onclick: e => { if (e.target === e.currentTarget) { credits = null; render(); } } },
     h("div", { class: "modal wide" },
       h("div", { class: "row", style: "margin:0 0 6px" }, h("h2", { class: "grow", style: "margin:0" }, t("credits.title")),

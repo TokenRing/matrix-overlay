@@ -17,11 +17,11 @@ Matrix Overlay sends **nothing** to the developers or to any third party. All da
 
 | What | Where |
 | --- | --- |
-| Settings: hotkeys, Registered Applications, overlay position and look, ignored games. No passwords or tokens. | `%LOCALAPPDATA%\com.heiseheise.matrix-overlay\settings.json` (plain JSON; Local, so it never roams to other PCs) |
+| Settings: hotkeys, Registered Applications, overlay position and look, ignored games. No passwords or tokens. | `%LOCALAPPDATA%\com.tokenring.matrix-overlay\settings.json` (plain JSON; Local, so it never roams to other PCs) |
 | Sign-in session (access and refresh tokens) | Windows Credential Manager, entry `session.matrix-overlay`, encrypted by Windows with your login. Signing out removes it. |
-| WebView2 browser data for the Settings and overlay pages (cache) | `%LOCALAPPDATA%\com.heiseheise.matrix-overlay\EBWebView\` |
+| WebView2 browser data for the Settings and overlay pages (cache) | `%LOCALAPPDATA%\com.tokenring.matrix-overlay\EBWebView\` |
 
-To remove everything: sign out (or delete the Credential Manager entry), then delete `%LOCALAPPDATA%\com.heiseheise.matrix-overlay\`.
+To remove everything: sign out (or delete the Credential Manager entry), then delete `%LOCALAPPDATA%\com.tokenring.matrix-overlay\`.
 
 ## Sent to your Matrix server (and nowhere else)
 

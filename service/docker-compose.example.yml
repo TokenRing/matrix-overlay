@@ -1,0 +1,48 @@
+# Matrix Overlay: overlay service
+#
+# Runs next to your Matrix homeserver and tells signed-in Matrix Overlay apps who is speaking and
+# muted in Element Call calls (read from your LiveKit server).
+#
+# Easiest: copy the "overlay-service" block below into the docker-compose.yml that already runs
+# your Synapse and LiveKit, so it shares their network. Or run this file on its own and point
+# "networks" at the network your Synapse and LiveKit containers use.
+#
+# Then:
+#   1. Put your secrets in a .env file next to this file (see .env.example). Never in this file.
+#   2. docker compose up -d overlay-service
+#   3. In your reverse proxy, send  https://<your homeserver>/overlay  to this container's port 8090,
+#      with WebSocket support on. Check:  https://<your homeserver>/overlay/v1/health
+#
+# Users don't configure anything: the app finds the service at /overlay on their homeserver.
+
+services:
+  overlay-service:
+    image: ghcr.io/tokenring/matrix-overlay-service:0.1.0
+    # or build it yourself from this repository's service/ folder:
+    # build: ./service
+    container_name: matrix-overlay-service
+    restart: unless-stopped
+    environment:
+      # How this container reaches LiveKit and Synapse (their names on the shared Docker network)
+      LIVEKIT_URL: http://livekit:7880
+      HOMESERVER_URL: http://synapse:8008
+      # Your LiveKit API key pair (the same one lk-jwt-service uses)
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      # Only users from these Matrix server names may connect (comma-separated)
+      ALLOWED_SERVER_NAMES: ${MATRIX_SERVER_NAME}
+      # Optional: game recognition through IGDB.com (https://api-docs.igdb.com), using a free
+      # Twitch developer app. Leave empty to turn it off; everything else still works.
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_CLIENT_SECRET: ${IGDB_CLIENT_SECRET:-}
+    # The service listens on port 8090. Publish it only if your reverse proxy is NOT on the same
+    # Docker network; otherwise leave this commented out.
+    # ports:
+    #   - "127.0.0.1:8090:8090"
+    networks:
+      - matrix
+
+networks:
+  matrix:
+    external: true
+    name: matrix_default   # <- the Docker network your Synapse and LiveKit containers are on
