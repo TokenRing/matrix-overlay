@@ -36,7 +36,7 @@ The overlay only appears while you're in a call, and only over the games you cho
 
 ## Install
 
-1. Download `Matrix Overlay_x.y.z_x64-setup.exe` from the [Releases](../../releases) page.
+1. Download `Matrix-Overlay_x.y.z_x64-setup.exe` from the [Releases](../../releases) page.
 2. Run it. It installs for your Windows user only, so no admin password is needed.
 3. **Windows will probably warn you with "Windows protected your PC".** That's because this is a free hobby project, and the installer isn't signed with a paid certificate. Click **More info**, then **Run anyway**.
 4. Matrix Overlay starts and puts an icon in your system tray (near the clock). Click the icon at any time to open Settings.
