@@ -29,7 +29,20 @@ function withTip(el, tipKey) {
 /// a setting's name label (text key) with its tooltip (tip key)
 const lbl = (key, tipKey) => withTip(h("label", {}, t(key)), tipKey);
 
+const ADMIN_GUIDE_URL = "https://github.com/TokenRing/matrix-overlay#for-server-admins";
+
 function serviceLine() {
+  // a known connection problem gets a plain explanation (and, if it's the admin's to fix, the guide)
+  const problem = st.service === "error" ? st.service_problem : "";
+  if (["not_installed", "unavailable", "unreachable"].includes(problem)) {
+    return h("div", { class: "problem" },
+      h("div", { class: "row" }, h("span", {}, h("span", { class: "dot bad" }), h("b", {}, t(`status.${problem}_title`)))),
+      h("p", { class: "note" }, t(`status.${problem}`)),
+      problem === "not_installed"
+        ? h("div", { class: "row" }, h("button", { class: "primary", onclick: () => invoke("open_url", { url: ADMIN_GUIDE_URL }) }, t("status.admin_guide")))
+        : null,
+      st.detail ? h("div", { class: "tech" }, t("status.technical", { detail: st.detail })) : null);
+  }
   const map = {
     connected: ["ok", st.in_call ? t("status.connected_in_call") : t("status.connected_no_call")],
     connecting: ["wait", t("status.connecting")],

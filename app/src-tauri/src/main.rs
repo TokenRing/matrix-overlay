@@ -48,6 +48,8 @@ pub struct Status {
     /// signed_out | connecting | connected | error
     service: String,
     detail: String,
+    /// when service == "error": not_installed | unavailable | unreachable | other (see service::ServiceProblem)
+    service_problem: String,
     in_call: bool,
     login_pending: bool,
     /// version reported by the overlay service on the last successful connection
@@ -115,6 +117,16 @@ impl Core {
         self.update_status(|s| {
             s.service = state.into();
             s.detail = detail.into();
+            s.service_problem.clear();
+        });
+    }
+
+    /// Couldn't connect; `problem` says why in a way Settings can explain.
+    pub fn set_service_error(&self, problem: &str, detail: &str) {
+        self.update_status(|s| {
+            s.service = "error".into();
+            s.detail = detail.into();
+            s.service_problem = problem.into();
         });
     }
 
@@ -258,6 +270,11 @@ fn show_settings(app: &AppHandle) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        // Windows won't let a background app take focus, so set_focus alone can leave Settings
+        // behind other windows. Lift it above them (without stealing the keyboard), on the UI
+        // thread after the show above has happened.
+        let w2 = w.clone();
+        let _ = app.run_on_main_thread(move || overlay_win::bring_to_front(&w2));
         let _ = w.emit("settings-opened", ());
     }
 }

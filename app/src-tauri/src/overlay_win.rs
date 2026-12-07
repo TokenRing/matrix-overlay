@@ -70,6 +70,27 @@ pub fn show(w: &WebviewWindow) {
     let _ = w.show();
 }
 
+/// Put an (already visible) window above all normal windows without activating it: briefly
+/// topmost, then normal again. Used when Settings needs the user's attention.
+pub fn bring_to_front(w: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        if let Ok(h) = w.hwnd() {
+            let h = h.0 as windows_sys::Win32::Foundation::HWND;
+            let f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+            unsafe {
+                if IsWindowVisible(h) != 0 {
+                    SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, f);
+                    SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, f);
+                }
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = w;
+}
+
 /// Re-assert topmost without ever showing the window (safe to call while it is hidden).
 pub fn keep_on_top(w: &WebviewWindow) {
     #[cfg(windows)]

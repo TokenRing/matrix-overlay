@@ -13,6 +13,34 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_tungstenite::tungstenite::Message;
 
+/// Why we couldn't connect, sorted so Settings can explain it in plain words.
+#[derive(Debug)]
+pub struct ServiceProblem {
+    /// "not_installed": the server answered, but not with the overlay service (404, a web page, ...)
+    /// "unavailable":   the server answered with a gateway error (5xx): installed but not responding
+    /// "unreachable":   no answer at all (network down, DNS, timeout, TLS)
+    pub kind: &'static str,
+    pub detail: String,
+}
+impl std::fmt::Display for ServiceProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+impl std::error::Error for ServiceProblem {}
+
+fn classify(url: &str, e: tokio_tungstenite::tungstenite::Error) -> ServiceProblem {
+    use tokio_tungstenite::tungstenite::Error as E;
+    let kind = match &e {
+        E::Http(resp) => match resp.status().as_u16() {
+            500..=599 => "unavailable",
+            _ => "not_installed",
+        },
+        _ => "unreachable",
+    };
+    ServiceProblem { kind, detail: format!("{url}: {e}") }
+}
+
 enum Exit {
     /// settings/login changed: reconnect right away
     Reconnect,
@@ -25,8 +53,13 @@ enum Exit {
 pub async fn run(core: Arc<Core>, mut rx: UnboundedReceiver<Cmd>) {
     let enr = Arc::new(Mutex::new(Cache::default()));
     let mut backoff = 2u64;
+    // Settings is brought forward once (per sign-in) if the server has no overlay service,
+    // so nobody signs in and then wonders why nothing ever happens
+    let mut told_missing = false;
     loop {
+        let mut problem = "";
         if core.mx.session().await.is_none() {
+            told_missing = false;
             core.set_service_state("signed_out", "");
             core.publish_view(json!({ "calls": [] }));
             loop {
@@ -39,7 +72,10 @@ pub async fn run(core: Arc<Core>, mut rx: UnboundedReceiver<Cmd>) {
             }
             continue;
         }
-        core.set_service_state("connecting", "");
+        // while retrying after an error, keep showing the error rather than flickering to "Connecting…"
+        if core.status.lock().unwrap().service != "error" {
+            core.set_service_state("connecting", "");
+        }
         let exit = match session_once(&core, &mut rx, &enr).await {
             Ok(e) => e,
             Err(e) => {
@@ -48,7 +84,12 @@ pub async fn run(core: Arc<Core>, mut rx: UnboundedReceiver<Cmd>) {
                     continue;
                 }
                 eprintln!("overlay service: {e:#}");
-                core.set_service_state("error", &format!("{e:#}"));
+                problem = e.downcast_ref::<ServiceProblem>().map(|p| p.kind).unwrap_or("other");
+                core.set_service_error(problem, &format!("{e:#}"));
+                if problem == "not_installed" && !told_missing {
+                    told_missing = true;
+                    crate::show_settings(&core.app);
+                }
                 Exit::Dropped(false)
             }
         };
@@ -66,7 +107,10 @@ pub async fn run(core: Arc<Core>, mut rx: UnboundedReceiver<Cmd>) {
                 }
             }
         }
-        let sleep = tokio::time::sleep(Duration::from_secs(backoff));
+        // a server without the service won't grow one in seconds: check every 2 minutes instead
+        // (changing the service URL or signing in again still retries right away)
+        let wait = if problem == "not_installed" { 120 } else { backoff };
+        let sleep = tokio::time::sleep(Duration::from_secs(wait));
         tokio::pin!(sleep);
         loop {
             tokio::select! {
@@ -86,10 +130,11 @@ pub async fn run(core: Arc<Core>, mut rx: UnboundedReceiver<Cmd>) {
 async fn session_once(core: &Arc<Core>, rx: &mut UnboundedReceiver<Cmd>, enr: &Arc<Mutex<Cache>>) -> Result<Exit> {
     let (token, server_name) = core.mx.openid_token().await?;
     let url = core.service_ws_url().await?;
-    let (mut ws, _) = tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(url.as_str()))
-        .await
-        .context("timed out connecting to the overlay service")?
-        .with_context(|| format!("could not connect to {url}"))?;
+    let (mut ws, _) = match tokio::time::timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(url.as_str())).await {
+        Err(_) => return Err(ServiceProblem { kind: "unreachable", detail: format!("{url}: timed out") }.into()),
+        Ok(Err(e)) => return Err(classify(&url, e).into()),
+        Ok(Ok(c)) => c,
+    };
     ws.send(Message::Text(
         json!({"type": "auth", "openid_token": token, "matrix_server_name": server_name}).to_string().into(),
     ))
