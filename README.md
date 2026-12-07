@@ -104,7 +104,8 @@ The app needs the **overlay service**, a small Docker container that runs next t
 To set it up:
 
 1. Get [`docker-compose.example.yml`](service/docker-compose.example.yml) and [`.env.example`](service/.env.example)
-   from the `service/` folder, or from the latest **Server** release on the [Releases](../../releases) page.
+   from the `service/` folder, or from the latest **Server** release on the [Releases](../../releases) page
+   (where it's called `env.example`, since GitHub doesn't allow file names starting with a dot).
 2. Copy the `overlay-service` block into the compose file that runs your Synapse and LiveKit, so they share
    a Docker network. Rename `.env.example` to `.env` and fill in your LiveKit key pair and server name.
 3. Start it with `docker compose up -d overlay-service`. The image is ready-made, so there's nothing to build.
