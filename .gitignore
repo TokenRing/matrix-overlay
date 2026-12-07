@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+node_modules/
+dist/
+target/
+app/src-tauri/gen/
+probe/room_ids.txt
+
+# early LiveKit test scripts from development (not part of the app)
+probe/

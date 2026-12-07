@@ -1,0 +1,4 @@
+{
+  "_about": "Languages included in Matrix Overlay. Add one line per language file in this folder: the file name without .json, then the language's name written in that language. Set \"rtl\": true for right-to-left languages such as Arabic or Hebrew. \"translators\" is shown in Settings > About > Credits.",
+  "en": { "name": "English", "rtl": false, "translators": "" }
+}
