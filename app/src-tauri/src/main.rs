@@ -14,7 +14,7 @@ use hotkeys::{Action, HotkeyEvent};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -97,6 +97,14 @@ pub struct Core {
     /// games installed through store launchers (scanned locally, refreshed every few minutes)
     pub store_games: Mutex<Vec<stores::StoreGame>>,
     pub last_view: Mutex<Value>,
+    /// Settings' Size/Opacity slider is being moved: the overlay shows a live preview
+    pub previewing: AtomicBool,
+    /// bumped on every preview update; a preview ends 3 s after the last one
+    preview_gen: AtomicU64,
+    /// bumped on every overlay move; the position is saved shortly after the last one
+    move_gen: AtomicU64,
+    /// when edit mode started, and which window was in front then (see foreground_watcher)
+    edit_started: Mutex<Option<(std::time::Instant, Option<String>)>>,
     login_task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
@@ -197,7 +205,8 @@ impl Core {
         self.update_status(|s| s.app_active = allowed);
         let in_call = self.status.lock().unwrap().in_call;
         let edit = self.edit_mode.load(Ordering::SeqCst);
-        let show = edit || (allowed && in_call);
+        let preview = self.previewing.load(Ordering::SeqCst);
+        let show = edit || preview || (allowed && in_call);
         self.overlay_wanted.store(show, Ordering::SeqCst);
         if show != overlay_win::is_visible(&w) {
             dlog!("overlay {} (edit={edit} in_call={in_call} app_allowed={allowed})", if show { "SHOW" } else { "HIDE" });
@@ -211,6 +220,9 @@ impl Core {
 
     fn set_edit_mode(&self, on: bool) {
         let was = self.edit_mode.swap(on, Ordering::SeqCst);
+        // finish moving when the user clicks another program, or switches to one
+        hotkeys::watch_outside_clicks(on);
+        *self.edit_started.lock().unwrap() = on.then(|| (std::time::Instant::now(), apps::foreground().map(|(p, e)| format!("{p}:{e}"))));
         if let Some(w) = self.overlay() {
             overlay_win::set_click_through(&w, !on);
             if was && !on {
@@ -224,6 +236,30 @@ impl Core {
         }
         let _ = self.app.emit("edit-mode", on);
         self.update_overlay_visibility();
+    }
+
+    /// The overlay window moved (the user is dragging it): remember the spot, and write it to
+    /// disk once it has stopped moving for a moment.
+    fn overlay_moved(self: &Arc<Self>, x: i32, y: i32) {
+        if !self.edit_mode.load(Ordering::SeqCst) {
+            return;
+        }
+        {
+            let mut s = self.settings.lock().unwrap();
+            if s.overlay_x == Some(x) && s.overlay_y == Some(y) {
+                return;
+            }
+            s.overlay_x = Some(x);
+            s.overlay_y = Some(y);
+        }
+        let gen = self.move_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let core = self.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if core.move_gen.load(Ordering::SeqCst) == gen {
+                core.save_settings();
+            }
+        });
     }
 
     fn save_settings(&self) {
@@ -300,7 +336,8 @@ fn update_settings(core: CoreState, patch: Value) -> Result<settings::Settings, 
                 }
             }
         }
-        let new: settings::Settings = serde_json::from_value(cur).map_err(|e| e.to_string())?;
+        let mut new: settings::Settings = serde_json::from_value(cur).map_err(|e| e.to_string())?;
+        new.normalize();
         let changed = new.service_url != s.service_url;
         *s = new.clone();
         (new, changed)
@@ -315,6 +352,45 @@ fn update_settings(core: CoreState, patch: Value) -> Result<settings::Settings, 
     Ok(new)
 }
 
+/// Live preview while a Settings slider (Size, Opacity) is moved: the overlay shows `patch` on top
+/// of the saved settings. Nothing is saved; `update_settings` does that when the slider is let go.
+/// While `hold` is true (mouse button still down) the preview stays; otherwise it ends 3 s after
+/// the last call. (A held preview also ends after 60 s without news, in case the release was missed.)
+#[tauri::command]
+fn preview_settings(core: CoreState, patch: Value, hold: bool) -> Result<(), String> {
+    let core = core.inner().clone();
+    let mut cur = serde_json::to_value(&*core.settings.lock().unwrap()).unwrap();
+    if let (Some(c), Some(p)) = (cur.as_object_mut(), patch.as_object()) {
+        for (k, v) in p {
+            if k == "size" || k == "opacity" {
+                c.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    let mut preview: settings::Settings = serde_json::from_value(cur).map_err(|e| e.to_string())?;
+    preview.normalize();
+    let gen = core.preview_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = core.app.emit_to("overlay", "settings", preview);
+    if !core.previewing.swap(true, Ordering::SeqCst) {
+        let _ = core.app.emit_to("overlay", "preview-mode", true);
+        core.update_overlay_visibility();
+    }
+    {
+        // while held, the page says when it's let go; the long wait is only a safety net
+        let wait = Duration::from_secs(if hold { 60 } else { 3 });
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(wait).await;
+            if core.preview_gen.load(Ordering::SeqCst) == gen && core.previewing.swap(false, Ordering::SeqCst) {
+                let saved = core.settings.lock().unwrap().clone();
+                let _ = core.app.emit_to("overlay", "settings", saved);
+                let _ = core.app.emit_to("overlay", "preview-mode", false);
+                core.update_overlay_visibility();
+            }
+        });
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_status(core: CoreState) -> Status {
     core.status.lock().unwrap().clone()
@@ -325,6 +401,7 @@ fn get_overlay_state(core: CoreState) -> Value {
     json!({
         "view": core.last_view.lock().unwrap().clone(),
         "edit_mode": core.edit_mode.load(Ordering::SeqCst),
+        "preview": core.previewing.load(Ordering::SeqCst),
         "settings": core.settings.lock().unwrap().clone(),
     })
 }
@@ -564,6 +641,12 @@ async fn hotkey_loop(core: Arc<Core>, mut rx: mpsc::UnboundedReceiver<HotkeyEven
             HotkeyEvent::RecordCancelled(a) => {
                 let _ = core.app.emit("hotkey-record-cancelled", json!({ "action": a }));
             }
+            HotkeyEvent::ClickedOutside => {
+                if core.edit_mode.load(Ordering::SeqCst) {
+                    dlog!("edit mode: clicked another program, done moving");
+                    core.set_edit_mode(false);
+                }
+            }
         }
     }
 }
@@ -602,9 +685,28 @@ async fn foreground_watcher(core: Arc<Core>) {
         let key = fg.as_ref().map(|(p, e)| format!("{p}:{e}"));
         if key != last {
             dlog!("foreground: {}", fg.as_ref().map(|(p, e)| format!("pid {p} {}", apps::exe_file_name(e))).unwrap_or("<unknown: could not read process>".into()));
-            last = key;
+            last = key.clone();
         }
         let Some((pid, exe)) = fg else { continue };
+        // moving the overlay: switching to another program (Alt+Tab, taskbar...) finishes it
+        if pid != own && core.edit_mode.load(Ordering::SeqCst) {
+            let finish = {
+                let mut started = core.edit_started.lock().unwrap();
+                match started.as_mut() {
+                    // just started: whatever is in front now is the starting point
+                    Some((t, k)) if t.elapsed() < Duration::from_secs(1) => {
+                        *k = key.clone();
+                        false
+                    }
+                    Some((_, k)) => *k != key,
+                    None => false,
+                }
+            };
+            if finish {
+                dlog!("edit mode: another program came to the front, done moving");
+                core.set_edit_mode(false);
+            }
+        }
         // clicking our own windows (Settings, overlay in edit mode) keeps the previous decision
         if pid == own {
             continue;
@@ -730,6 +832,7 @@ fn main() {
             set_hotkey,
             clear_hotkey,
             set_edit_mode,
+            preview_settings,
             overlay_resize,
             test_click,
             toggle_mute,
@@ -768,12 +871,22 @@ fn main() {
                 lookups_pending: Mutex::new(Default::default()),
                 store_games: Mutex::new(Vec::new()),
                 last_view: Mutex::new(json!({ "calls": [] })),
+                previewing: AtomicBool::new(false),
+                preview_gen: AtomicU64::new(0),
+                move_gen: AtomicU64::new(0),
+                edit_started: Mutex::new(None),
                 login_task: Mutex::new(None),
             });
             app.manage(core.clone());
             core.apply_hotkeys();
 
-            overlay_win::create(app.handle(), &s)?;
+            let ow = overlay_win::create(app.handle(), &s)?;
+            let core2 = core.clone();
+            ow.on_window_event(move |e| {
+                if let WindowEvent::Moved(p) = e {
+                    core2.overlay_moved(p.x, p.y);
+                }
+            });
 
             let sw = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
                 .title("Matrix Overlay — Settings")

@@ -120,17 +120,40 @@ function select(field, options) {
   return el;
 }
 
+/* A slider that previews on the overlay while it moves and saves only when let go.
+   `toValue` turns the slider's number into the setting's value; `toPct` gives the % shown. */
+function previewSlider(field, min, max, step, value, toPct) {
+  const pct = h("span", { class: "pct" }, `${toPct(value)}%`);
+  let holding = false;
+  const send = (el, hold) => invoke("preview_settings", { patch: { [field]: parseFloat(el.value) }, hold }).catch(() => {});
+  // let go anywhere (or the window loses the mouse): from now on the preview ends 3 s after the last change
+  const letGo = () => {
+    if (!holding) return;
+    holding = false;
+    for (const [ev, f] of ends) window.removeEventListener(ev, f, true);
+    send(input, false);
+  };
+  const ends = [["pointerup", letGo], ["pointercancel", letGo], ["blur", letGo]];
+  const input = h("input", { type: "range", min, max, step, value,
+    onpointerdown: () => {
+      holding = true;
+      for (const [ev, f] of ends) window.addEventListener(ev, f, true);
+      send(input, true);
+    },
+    oninput: e => { pct.textContent = `${toPct(e.target.value)}%`; send(e.target, holding); },
+    // a finished change (mouse released or arrow key): save it
+    onchange: e => { letGo(); send(e.target, false); patch({ [field]: parseFloat(e.target.value) }); } });
+  return [input, pct];
+}
+
 function overlaySection() {
   const sec = h("section", {}, h("h2", {}, t("overlay.title")));
   sec.append(h("div", { class: "callout" }, h("b", {}, t("overlay.callout_bold")), " ", t("overlay.callout_rest")));
-  const pct = h("span", { class: "pct" }, `${Math.round((S.opacity ?? 1) * 100)}%`);
-  const opacity = h("input", { type: "range", min: 0.2, max: 1, step: 0.05, value: S.opacity ?? 1,
-    oninput: e => { pct.textContent = `${Math.round(e.target.value * 100)}%`; },
-    onchange: e => patch({ opacity: parseFloat(e.target.value) }) });
+  const opacity = previewSlider("opacity", 0.2, 1, 0.01, S.opacity ?? 1, v => Math.round(v * 100));
+  const size = previewSlider("size", 70, 200, 1, S.size || 100, v => Math.round(v));
   sec.append(
-    h("div", { class: "row" }, lbl("overlay.opacity", "tip.opacity"), opacity, pct),
-    h("div", { class: "row" }, lbl("overlay.avatar_size", "tip.avatar_size"),
-      select("avatar_size", [[24, t("overlay.size_small")], [36, t("overlay.size_medium")], [48, t("overlay.size_large")], [64, t("overlay.size_xlarge")]])),
+    h("div", { class: "row" }, lbl("overlay.opacity", "tip.opacity"), ...opacity),
+    h("div", { class: "row" }, lbl("overlay.size", "tip.size"), ...size),
     h("div", { class: "row" }, lbl("overlay.show_names", "tip.show_names"),
       select("show_names", [["always", t("overlay.always")], ["speaking", t("overlay.while_speaking")], ["never", t("overlay.never")]])),
     h("div", { class: "row" }, lbl("overlay.show_users", "tip.show_users"),

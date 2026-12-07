@@ -9,6 +9,7 @@
 //! only update a small state struct and push events into a channel.
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -61,6 +62,22 @@ pub enum HotkeyEvent {
     Triggered(Action),
     Recorded(Action, Binding),
     RecordCancelled(Action),
+    /// A mouse button went down over a window of another program (only while `watch_outside_clicks`).
+    ClickedOutside,
+}
+
+/// While true, any mouse click on another program's window sends `HotkeyEvent::ClickedOutside`
+/// (used to finish moving the overlay). The click itself still goes through.
+static WATCH_OUTSIDE: AtomicBool = AtomicBool::new(false);
+
+pub fn watch_outside_clicks(on: bool) {
+    WATCH_OUTSIDE.store(on, Ordering::SeqCst);
+}
+
+#[cfg(windows)]
+fn clicked_outside() {
+    let s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    send(&s, HotkeyEvent::ClickedOutside);
 }
 
 #[derive(Default, Clone, Copy)]
@@ -406,6 +423,9 @@ mod hook {
                     _ => None,
                 };
                 if let Some((b, down)) = ev {
+                    if down && super::WATCH_OUTSIDE.load(std::sync::atomic::Ordering::SeqCst) && !own_window_at(m.pt) {
+                        super::clicked_outside();
+                    }
                     if super::on_mouse(b, down) {
                         return 1;
                     }
@@ -413,6 +433,19 @@ mod hook {
             }
         }
         CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+    }
+
+    /// Is the window under this screen point one of ours (overlay, Settings)?
+    unsafe fn own_window_at(pt: windows_sys::Win32::Foundation::POINT) -> bool {
+        // the page inside our windows is drawn by WebView2's own process, so look at the
+        // top-level window the point is in, not the innermost one
+        let hwnd = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        pid == std::process::id()
     }
 
     pub fn run() {

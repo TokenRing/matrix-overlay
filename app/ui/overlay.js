@@ -1,13 +1,14 @@
 // Overlay window: draws the voice widget from "overlay-state" events. Text comes from lang/*.json via t().
 let view = { calls: [] };
 let settings = {};
-let edit = false;
+let edit = false;      // moving the overlay
+let preview = false;   // a Settings slider (Size, Opacity) is being moved
 let toast = null, toastTimer = null;
 const lastSpoke = new Map();   // participant key -> ms timestamp last seen speaking
 let holdTimer = null;
 let lastSize = "";
 
-// sample people for the edit-mode preview (names are translated when drawn)
+// sample people for the preview when not in a call (names are translated when drawn)
 const SAMPLE = [
   { key: "s1", nameKey: "widget.sample_you", is_self: true, speaking: false, mic: "muted", camera: "off" },
   { key: "s2", nameKey: "widget.sample_1", speaking: true, mic: "on", camera: "on" },
@@ -26,17 +27,13 @@ function render() {
   root.className = edit ? "edit" : "";
   const now = Date.now();
   const hold = settings.speaking_hold_ms ?? 400;
-  const size = settings.avatar_size || 36;
+  // Size scales everything in the widget together (avatars, text, icons, spacing); 100% = 36 px
+  // avatars at the Windows display scaling
+  const scale = Math.min(200, Math.max(70, settings.size || 100)) / 100;
+  const demo = edit || preview;
   let ps = participants();
   const inCall = ps.length > 0;
-
-  if (edit) {
-    root.append(h("div", { class: "toolbar" },
-      h("div", { class: "grip", "data-tauri-drag-region": true }, t("widget.drag")),
-      h("button", { onclick: () => invoke("open_settings") }, t("widget.settings")),
-      h("button", { class: "primary", onclick: () => invoke("set_edit_mode", { on: false }) }, t("widget.done"))));
-    if (!inCall) ps = SAMPLE.map(p => ({ ...p, name: t(p.nameKey), sample: true }));
-  }
+  if (demo && !inCall) ps = SAMPLE.map(p => ({ ...p, name: t(p.nameKey), sample: true }));
 
   let nextExpiry = Infinity;
   const held = p => {
@@ -47,17 +44,17 @@ function render() {
   };
 
   let shown = ps.map(p => ({ ...p, lit: held(p) }));
-  if (settings.show_users === "speaking" && !edit) shown = shown.filter(p => p.lit);
+  if (settings.show_users === "speaking" && !demo) shown = shown.filter(p => p.lit);
   const max = Math.max(1, settings.max_users || 10);
   const extra = shown.length - max;
   shown = shown.slice(0, max);
 
-  // opacity applies to the voice widget only; the edit toolbar stays fully visible
-  const list = h("div", { class: "list", style: `opacity:${Math.min(1, Math.max(0.2, settings.opacity ?? 1))}` });
+  // opacity and size apply to the voice widget only; the moving caption stays readable
+  const list = h("div", { class: "list", style: `opacity:${Math.min(1, Math.max(0.2, settings.opacity ?? 1))};zoom:${scale}` });
   for (const p of shown) {
-    const av = h("div", { class: "av", style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;background:${p.avatar ? "#000" : colorFor(p.user_id || p.name)}` },
+    const av = h("div", { class: "av", style: `background:${p.avatar ? "#000" : colorFor(p.user_id || p.name)}` },
       p.avatar ? h("img", { src: p.avatar, alt: "" }) : initials(p.name));
-    const showName = settings.show_names === "always" || (settings.show_names === "speaking" && p.lit) || (edit && settings.show_names !== "never");
+    const showName = settings.show_names === "always" || (settings.show_names === "speaking" && p.lit) || (demo && settings.show_names !== "never");
     const icons = h("span", { class: "icons" },
       p.mic === "muted" ? svg(ICONS.micOff) : null,
       p.mic === "none" ? svg(ICONS.noMic) : null,
@@ -67,9 +64,11 @@ function render() {
       av, showName ? h("span", { class: "name" }, p.name) : null, icons.childNodes.length ? icons : null));
   }
   if (extra > 0) list.append(h("div", { class: "more" }, t("widget.more", { n: extra })));
-  if (edit && !inCall) list.append(h("div", { class: "hint" }, t("widget.preview")));
+  if (demo && !inCall) list.append(h("div", { class: "hint" }, t("widget.preview")));
   if (edit) list.append(h("div", { class: "dragcover", "data-tauri-drag-region": true }));
   root.append(list);
+  // below the widget, so the widget itself doesn't jump when moving ends
+  if (edit) root.append(h("div", { class: "caption", "data-tauri-drag-region": true }, t("widget.edit_hint")));
   if (toast) root.append(h("div", { class: "toast" }, toast));
 
   clearTimeout(holdTimer);
@@ -130,13 +129,14 @@ function ingest(v) {
 listen("overlay-state", e => ingest(e.payload));
 listen("settings", e => { settings = e.payload; render(); });
 listen("edit-mode", e => { edit = e.payload; render(); });
+listen("preview-mode", e => { preview = e.payload; render(); });
 listen("click-sound", e => click(e.payload.muted, e.payload.test));
 listen("mute-result", e => {
   if (!e.payload.ok && participants().length) showToast(t("widget.mute_failed", { error: e.payload.error || t("widget.no_mic") }));
 });
 
 invoke("get_overlay_state").then(async s => {
-  settings = s.settings; edit = s.edit_mode;
+  settings = s.settings; edit = s.edit_mode; preview = !!s.preview;
   await loadLanguage(settings.language);
   ingest(s.view);
 });

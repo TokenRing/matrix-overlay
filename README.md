@@ -51,7 +51,7 @@ It doesn't start with Windows yet, so launch it from the Start menu before your 
    - **Detect games automatically** (on by default) recognises games installed through Steam, Epic, GOG, Ubisoft Connect, Xbox / Game Pass, EA and Battle.net. If your server offers it, other games are looked up in the [IGDB.com](https://api-docs.igdb.com) game database too.
    - **Choose a running app** or **Browse for an .exe** to add anything that wasn't detected.
    - **Always show** puts the overlay over everything during calls.
-4. **Move the overlay** where you like: press **Shift + `** (the key above Tab), drag the panel, then click Done.
+4. **Move the overlay** where you like: press **Shift + `** (the key above Tab), drag the panel, then click anywhere else. The new spot is saved as you go.
 
 That's it. Join a call in Element, start your game, and the overlay appears.
 
@@ -62,7 +62,7 @@ Hover over any setting's name in the app for a longer explanation.
 | Section | What's there |
 | --- | --- |
 | Account | Who you're signed in as, and whether the overlay is connected to your server |
-| Overlay | Opacity, avatar size, when to show names and people, position |
+| Overlay | Opacity, size, when to show names and people, position |
 | Registered Applications | Which programs the overlay appears over, plus automatic game detection |
 | Sound | The mute/unmute tone and its volume |
 | Hotkeys | Toggle mute, and move/edit the overlay |
