@@ -370,7 +370,7 @@ fn preview_settings(core: CoreState, patch: Value, hold: bool) -> Result<(), Str
     let mut preview: settings::Settings = serde_json::from_value(cur).map_err(|e| e.to_string())?;
     preview.normalize();
     let gen = core.preview_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let _ = core.app.emit_to("overlay", "settings", preview);
+    let _ = core.app.emit_to("overlay", "preview-settings", preview);
     if !core.previewing.swap(true, Ordering::SeqCst) {
         let _ = core.app.emit_to("overlay", "preview-mode", true);
         core.update_overlay_visibility();
@@ -382,7 +382,7 @@ fn preview_settings(core: CoreState, patch: Value, hold: bool) -> Result<(), Str
             tokio::time::sleep(wait).await;
             if core.preview_gen.load(Ordering::SeqCst) == gen && core.previewing.swap(false, Ordering::SeqCst) {
                 let saved = core.settings.lock().unwrap().clone();
-                let _ = core.app.emit_to("overlay", "settings", saved);
+                let _ = core.app.emit_to("overlay", "preview-settings", saved);
                 let _ = core.app.emit_to("overlay", "preview-mode", false);
                 core.update_overlay_visibility();
             }

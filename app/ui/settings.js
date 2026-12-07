@@ -130,13 +130,16 @@ function previewSlider(field, min, max, step, value, toPct) {
   const letGo = () => {
     if (!holding) return;
     holding = false;
+    sliderHeld = false;
     for (const [ev, f] of ends) window.removeEventListener(ev, f, true);
     send(input, false);
+    if (renderWaiting) render();
   };
   const ends = [["pointerup", letGo], ["pointercancel", letGo], ["blur", letGo]];
-  const input = h("input", { type: "range", min, max, step, value,
+  const input = h("input", { type: "range", min, max, step, value, "data-field": field,
     onpointerdown: () => {
       holding = true;
+      sliderHeld = true;
       for (const [ev, f] of ends) window.addEventListener(ev, f, true);
       send(input, true);
     },
@@ -399,15 +402,23 @@ function advancedSection() {
   return sec;
 }
 
+// While a slider is held, redrawing the page would pull it out from under the mouse, so redraws
+// wait until it's let go.
+let sliderHeld = false, renderWaiting = false;
+
 function render() {
+  if (sliderHeld) { renderWaiting = true; return; }
+  renderWaiting = false;
   const app = document.getElementById("app");
   const y = window.scrollY;
+  const focused = document.activeElement?.dataset?.field;   // keep keyboard focus on a slider
   const detecting = !!S.detect_games;
   const showNotice = st.signed_in && !S.always_show && !detecting && !(S.apps || []).length && !noticeDismissed;
   app.replaceChildren(h("h1", {}, t("app.name")), accountSection(), overlaySection(), appsSection(),
     soundSection(), hotkeySection(), advancedSection(), aboutSection(),
     ...(credits ? [creditsModal()] : picker ? [pickerModal()] : showNotice ? [noticeModal()] : []));
   window.scrollTo(0, y);
+  if (focused) app.querySelector(`[data-field="${focused}"]`)?.focus();
 }
 
 // ---- in-page hotkey capture ----

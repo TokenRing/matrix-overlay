@@ -128,6 +128,8 @@ function ingest(v) {
 
 listen("overlay-state", e => ingest(e.payload));
 listen("settings", e => { settings = e.payload; render(); });
+// Size/Opacity while a Settings slider moves (not saved yet)
+listen("preview-settings", e => { settings = e.payload; render(); });
 listen("edit-mode", e => { edit = e.payload; render(); });
 listen("preview-mode", e => { preview = e.payload; render(); });
 listen("click-sound", e => click(e.payload.muted, e.payload.test));
